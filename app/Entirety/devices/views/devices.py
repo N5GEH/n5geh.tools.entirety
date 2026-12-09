@@ -75,32 +75,40 @@ class DeviceListView(ProjectContextAndViewOnlyMixin, MultiTableMixin, TemplateVi
         if not pattern:
             pattern = pop_data_from_session(request=self.request, key="search-pattern")
             pattern = "" if not pattern else pattern
-        device_list = get_devices(self.project)
-        devices = device_list.devices
-        invalid_devices = device_list.invalid_devices
-        if invalid_devices:
-            messages.warning(
-                self.request,
-                f"{len(invalid_devices)} invalid devices found. Please check the log for more details.",
-            )
-            logger.warning(
-                f"{len(invalid_devices)} invalid devices found in project {self.project.name}: "
-                f"{invalid_devices}"
-            )
-        # The filtering is now based on a general pattern
-        return pattern_devices_filter(devices, pattern)
+        try:
+            device_list = get_devices(self, self.project)
+            devices = device_list.devices
+            invalid_devices = device_list.invalid_devices
+            if invalid_devices:
+                messages.warning(
+                    self.request,
+                    f"{len(invalid_devices)} invalid devices found. Please check the log for more details.",
+                )
+                logger.warning(
+                    f"{len(invalid_devices)} invalid devices found in project {self.project.name}: "
+                    f"{invalid_devices}"
+                )
+            # The filtering is now based on a general pattern
+            return pattern_devices_filter(devices, pattern)
+        except Exception as e:
+            messages.error(self.request, e)
+            return redirect("projects:devices:list", project_id=self.project.uuid)
 
     def get_groups_data(self):
         pattern = self.request.GET.get("search-pattern-groups", default="")
-        groups_temp = get_service_groups(self.project)
-        group_filter = pattern_service_groups_filter(groups_temp, pattern)
-        # add dummy id
-        groups = []
-        for i, group_temp in enumerate(group_filter):
-            group = _ServiceGroup(group_temp)
-            group.id = i + 1
-            groups.append(group)
-        return groups
+        try:
+            groups_temp = get_service_groups(self, self.project)
+            group_filter = pattern_service_groups_filter(groups_temp, pattern)
+            # add dummy id
+            groups = []
+            for i, group_temp in enumerate(group_filter):
+                group = _ServiceGroup(group_temp)
+                group.id = i + 1
+                groups.append(group)
+            return groups
+        except Exception as e:
+            messages.error(self.request, e)
+            return redirect("projects:devices:list", project_id=self.project.uuid)
 
     def get_tables(self):
         return [
@@ -129,9 +137,12 @@ class DeviceListView(ProjectContextAndViewOnlyMixin, MultiTableMixin, TemplateVi
             context["to_servicegroup"] = True
         context["view_only"] = (
             True
-            if self.request.user in self.project.viewers.all()
-            and self.request.user not in self.project.maintainers.all()
-            and self.request.user not in self.project.users.all()
+            if (self.request.user in self.project.viewers.all())
+            or self.project.is_viewer_public
+            and (self.request.user not in self.project.maintainers.all())
+            and not self.project.is_maintainer_public
+            and (self.request.user not in self.project.users.all())
+            and not self.project.is_maintainer_public
             and self.request.user is not self.project.owner
             else False
         )
@@ -164,7 +175,9 @@ class DeviceListSubmitView(ProjectContextAndViewOnlyMixin, View):
             # get the entity id and type
             entities = []
             for device_id in devices_id:
-                device = get_device_by_id(project=self.project, device_id=device_id)
+                device = get_device_by_id(
+                    self, project=self.project, device_id=device_id
+                )
                 entity_id = device.entity_name
                 entity_type = device.entity_type
                 entities.append(f"{entity_id}&{entity_type}")
@@ -203,7 +216,9 @@ class DeviceCreateView(ProjectContextMixin, TemplateView):
         attributes = Attributes(prefix=prefix_attributes)
         commands = Commands(prefix=prefix_commands)
         context: dict = super(DeviceCreateView, self).get_context_data(**kwargs)
-        smart_data_model_form = SmartDataModelQueryForm(initial={"data_model": ".."})
+        smart_data_model_form = SmartDataModelQueryForm(
+            initial={"data_model": ".."}, project=self.project
+        )
         context = {
             "basic_info": basic_info,
             "attributes": attributes,
@@ -235,7 +250,7 @@ class DeviceBatchCreateView(ProjectContextMixin, TemplateView):
                 devices = [
                     Device(**device_dict) for device_dict in devices_json["devices"]
                 ]
-                post_devices(devices, project=self.project)
+                post_devices(self, devices, project=self.project)
                 logger.info(
                     "Devices created by "
                     + str(
@@ -261,7 +276,7 @@ class DeviceBatchCreateView(ProjectContextMixin, TemplateView):
                     + f" in project {self.project.name}"
                 )
             except ValidationError as e:
-                messages.error(request, e.errors()[0]['msg'])
+                messages.error(request, e.errors()[0]["msg"])
         # get the project context data
         json_form = DeviceBatchForm()
         context: dict = super(DeviceBatchCreateView, self).get_context_data(**kwargs)
@@ -291,7 +306,7 @@ class DeviceCreateSubmitView(ProjectContextMixin, TemplateView):
             commands = Commands(prefix=prefix_commands)
 
             context["smart_data_model_form"] = SmartDataModelQueryForm(
-                initial=request.POST
+                initial=request.POST, project=self.project
             )
             context = {
                 "basic_info": basic_info,
@@ -319,7 +334,7 @@ class DeviceCreateSubmitView(ProjectContextMixin, TemplateView):
                         data_attributes=data_attributes,
                         data_commands=data_commands,
                     )
-                    post_device(device, project=self.project)
+                    post_device(self, device, project=self.project)
                     logger.info(
                         "Device created by "
                         + str(
@@ -353,14 +368,14 @@ class DeviceCreateSubmitView(ProjectContextMixin, TemplateView):
                         + f" in project {self.project.name}"
                     )
                 except ValidationError as e:
-                    messages.error(request, e.errors()[0]['msg'])
+                    messages.error(request, e.errors()[0]["msg"])
 
             # get the project context data
             context: dict = super(DeviceCreateSubmitView, self).get_context_data(
                 **kwargs
             )
             context["smart_data_model_form"] = SmartDataModelQueryForm(
-                initial=request.POST
+                initial=request.POST, project=self.project
             )
 
             context = {
@@ -383,7 +398,7 @@ class DeviceEditView(ProjectContextAndViewOnlyMixin, TemplateView):
         # get the selected devices from session
         device_id = pop_data_from_session(request, "devices")
         # device_id = request.GET["device_id"]
-        device = get_device_by_id(project=self.project, device_id=device_id)
+        device = get_device_by_id(self, project=self.project, device_id=device_id)
         logger.info(
             "Fetching single device for "
             + str(
@@ -414,9 +429,12 @@ class DeviceEditView(ProjectContextAndViewOnlyMixin, TemplateView):
             commands = Commands(prefix=prefix_commands)
         context["view_only"] = (
             True
-            if self.request.user in self.project.viewers.all()
-            and self.request.user not in self.project.maintainers.all()
-            and self.request.user not in self.project.users.all()
+            if (self.request.user in self.project.viewers.all())
+            or self.project.is_viewer_public
+            and (self.request.user not in self.project.maintainers.all())
+            and not self.project.is_maintainer_public
+            and (self.request.user not in self.project.users.all())
+            and not self.project.is_maintainer_public
             and self.request.user is not self.project.owner
             else False
         )
@@ -455,7 +473,7 @@ class DeviceEditSubmitView(ProjectContextMixin, TemplateView):
                     data_attributes=data_attributes,
                     data_commands=data_commands,
                 )
-                update_device(device, project=self.project)
+                update_device(self, device, project=self.project)
                 logger.info(
                     "Device updated by "
                     + str(
@@ -481,7 +499,7 @@ class DeviceEditSubmitView(ProjectContextMixin, TemplateView):
                     + f" in project {self.project.name}"
                 )
             except ValidationError as e:
-                messages.error(request, e.errors()[0]['msg'])
+                messages.error(request, e.errors()[0]["msg"])
 
         context = {
             "basic_info": basic_info,
@@ -504,6 +522,7 @@ class DeviceDeleteView(ProjectContextMixin, View):
         for device_id in devices_id:
             try:
                 delete_device(
+                    self,
                     project=self.project,
                     device_id=device_id,
                     delete_entity=delete_entity,
@@ -545,7 +564,7 @@ class DeviceCreateBatchView(ProjectContextMixin, TemplateView):
             ]
 
             try:
-                post_device(devices_to_add, project=self.project)
+                post_device(self, devices_to_add, project=self.project)
                 logger.info(
                     "Batch of devices created by "
                     + str(
@@ -569,6 +588,6 @@ class DeviceCreateBatchView(ProjectContextMixin, TemplateView):
                     + f" in project {self.project.name}"
                 )
             except ValidationError as e:
-                messages.error(self.request, e.errors()[0]['msg'])
+                messages.error(self.request, e.errors()[0]["msg"])
         else:
             return render(request, self.template_name, context)

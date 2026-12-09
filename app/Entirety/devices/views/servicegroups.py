@@ -93,7 +93,7 @@ class ServiceGroupCreateView(ProjectContextMixin, TemplateView):
         #     )
         #     basic_info = ServiceGroupBasic(initial={"resource": service_group_template.resource,
         #                                             "entity_type": service_group_template.entity_type})
-        smart_data_model_form = SmartDataModelQueryForm(initial={"data_model": ".."})
+        smart_data_model_form = SmartDataModelQueryForm(initial={"data_model": ".."}, project=self.project)
         attributes = Attributes(prefix=prefix_attributes)
         basic_info = ServiceGroupBasic(initial={"resource": "/iot/json"})
         context: dict = super(ServiceGroupCreateView, self).get_context_data(**kwargs)
@@ -126,7 +126,7 @@ class ServiceGroupCreateSubmitView(ProjectContextMixin, TemplateView):
                 **kwargs
             )
             context["smart_data_model_form"] = SmartDataModelQueryForm(
-                initial=request.POST
+                initial=request.POST, project=self.project
             )
             context = {
                 "basic_info": basic_info,
@@ -150,7 +150,7 @@ class ServiceGroupCreateSubmitView(ProjectContextMixin, TemplateView):
                     service_group = build_service_group(
                         data_basic=data_basic, data_attributes=data_attributes
                     )
-                    post_service_group(service_group, project=self.project)
+                    post_service_group(self, service_group, project=self.project)
                     add_data_to_session(request, "to_servicegroup", True)
                     logger.info(
                         "Service group created by "
@@ -179,14 +179,14 @@ class ServiceGroupCreateSubmitView(ProjectContextMixin, TemplateView):
                         + f" in project {self.project.name}"
                     )
                 except ValidationError as e:
-                    messages.error(request, e.errors()[0]['msg'])
+                    messages.error(request, e.errors()[0]["msg"])
 
             # get the project context data
             context: dict = super(ServiceGroupCreateSubmitView, self).get_context_data(
                 **kwargs
             )
             context["smart_data_model_form"] = SmartDataModelQueryForm(
-                initial=request.POST
+                initial=request.POST, project=self.project
             )
             context = {
                 "basic_info": basic_info,
@@ -206,7 +206,7 @@ class ServiceGroupDataModelCreateView(ProjectContextMixin, TemplateView):
         context = super(ServiceGroupDataModelCreateView, self).get_context_data(
             **kwargs
         )
-        context["smart_data_model_form"] = SmartDataModelQueryForm()
+        context["smart_data_model_form"] = SmartDataModelQueryForm(initial={"data_model": ".."}, project=self.project)
         return context
 
 
@@ -228,7 +228,7 @@ class ServiceGroupEditView(ProjectContextAndViewOnlyMixin, TemplateView):
         resource = pop_data_from_session(request, "resource")
         apikey = pop_data_from_session(request, "apikey")
         service_group = get_service_group_by_apikey(
-            project=self.project, apikey=apikey, resource=resource
+            self, project=self.project, apikey=apikey, resource=resource
         )
         logger.info(
             "Fetching single service group for "
@@ -254,9 +254,9 @@ class ServiceGroupEditView(ProjectContextAndViewOnlyMixin, TemplateView):
             attributes = Attributes(prefix=prefix_attributes)
         context["view_only"] = (
             True
-            if self.request.user in self.project.viewers.all()
-            and self.request.user not in self.project.maintainers.all()
-            and self.request.user not in self.project.users.all()
+            if (self.request.user in self.project.viewers.all()) or self.project.is_viewer_public
+               and (self.request.user not in self.project.maintainers.all()) and not self.project.is_maintainer_public
+               and (self.request.user not in self.project.users.all()) and not self.project.is_maintainer_public
             and self.request.user is not self.project.owner
             else False
         )
@@ -287,7 +287,7 @@ class ServiceGroupEditSubmitView(ProjectContextMixin, TemplateView):
                 service_group = build_service_group(
                     data_basic=data_basic, data_attributes=data_attributes
                 )
-                update_service_group(service_group, project=self.project)
+                update_service_group(self, service_group, project=self.project)
                 add_data_to_session(request, "to_servicegroup", True)
                 logger.info(
                     "Service group updated by "
@@ -314,7 +314,7 @@ class ServiceGroupEditSubmitView(ProjectContextMixin, TemplateView):
                     + f" in project {self.project.name}"
                 )
             except ValidationError as e:
-                messages.error(request, e.errors()[0]['msg'])
+                messages.error(request, e.errors()[0]["msg"])
 
         context = {
             "basic_info": basic_info,
@@ -336,7 +336,7 @@ class ServiceGroupDeleteView(ProjectContextMixin, View):
             resource, apikey = service.split(";")
             try:
                 delete_service_group(
-                    project=self.project, resource=resource, apikey=apikey
+                    self, project=self.project, resource=resource, apikey=apikey
                 )
                 logger.info(
                     "Service group deleted by "
