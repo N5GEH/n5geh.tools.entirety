@@ -27,7 +27,6 @@ Depending on the necessity, difficulty, and our internal capacity, the features 
 
 | Short Name                   | Descriptions                                                                                                                                                        | Short-Term | Long-Term |
 |------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|-----------|
-|     devices as users in keycloak                         | Implement a connection to a keycloak server so that new devices can be created as users in keycloak. This feature can be use in combination with authentication and authorization for MQTT devices as used our [mosquitto oauth.](https://github.com/N5GEH/n5geh.tutorials.mosquitto_with_oauth2-)                                                                                               |            | x          |
 
 
 ## App-Specific Features
@@ -51,7 +50,6 @@ Depending on the necessity, difficulty, and our internal capacity, the features 
 
 | Short Name                     | Descriptions                                                | Short-Term  | Long-Term |
 |--------------------------------|-------------------------------------------------------------|-------------|-----------|
-| Expression builder             | Expressions can be created from the app.                    |             |x          |
 | Auto-load available attributes | Load available attributes on matching entities.             | &check; |           |
 | Load Subscriptions             | Synchronize existing subscriptions with the context broker. | &check;            |    |
 
